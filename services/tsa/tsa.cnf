@@ -1,0 +1,23 @@
+# OpenSSL configuration for the lab Time-Stamping Authority (RFC 3161), used by `openssl ts -reply`.
+# No secrets. The key and certificate live in the tsa-state volume (/tsa/tls), never in this repository.
+
+[ tsa ]
+default_tsa = tsa_lab
+
+[ tsa_lab ]
+dir                     = $ENV::TSA_DIR
+serial                  = $dir/state/serial
+crypto_device           = builtin
+signer_cert             = $dir/tls/tsa.pem
+certs                   = $dir/tls/issuing-ca.pem
+signer_key              = $dir/tls/tsa.key
+signer_digest           = sha256
+# Policy OID under 2.999, the ITU-T/ISO arc reserved for examples: this is a lab, not a registered policy.
+default_policy          = 2.999.487.1
+digests                 = sha256, sha384, sha512
+accuracy                = secs:1
+clock_precision_digits  = 0
+ordering                = yes
+tsa_name                = yes
+ess_cert_id_chain       = no
+ess_cert_id_alg         = sha256

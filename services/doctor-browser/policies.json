@@ -1,0 +1,22 @@
+{
+  "policies": {
+    "Certificates": { "Install": ["/tmp/lab-trust/dhrubotara-lab-root.pem"] },
+    "Homepage": { "URL": "https://portal.dhrubotara.test/", "StartPage": "homepage", "Locked": false },
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisableAppUpdate": true,
+    "DisablePocket": true,
+    "DisableFeedbackCommands": true,
+    "DontCheckDefaultBrowser": true,
+    "NoDefaultBookmarks": true,
+    "CaptivePortal": false,
+    "NetworkPrediction": false,
+    "DNSOverHTTPS": { "Enabled": false, "Locked": true },
+    "FirefoxHome": { "Search": false, "TopSites": false, "SponsoredTopSites": false, "Highlights": false, "Pocket": false, "SponsoredPocket": false, "Snippets": false, "Locked": true },
+    "UserMessaging": { "WhatsNew": false, "ExtensionRecommendations": false, "FeatureRecommendations": false, "SkipOnboarding": true, "MoreFromMozilla": false },
+    "PromptForDownloadLocation": false,
+    "DefaultDownloadDirectory": "/home/doctor/Downloads"
+  }
+}

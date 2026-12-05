@@ -1,0 +1,7 @@
+# Force LF line endings: scripts and configs run inside Linux containers,
+# where Windows CRLF endings break bash scripts and nginx/OpenSSL configs.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.pdf binary

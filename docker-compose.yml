@@ -1,0 +1,525 @@
+# =====================================================================
+# Dhrubotara Diagnostics: isolated PKI lab (Phase 1: topology only)
+#
+# Isolation design (see docs/architecture/lab-architecture.md):
+#   * Both lab networks are `internal: true`: no gateway, no Internet egress,
+#     and published host ports are impossible on them.
+#   * No core service publishes a host port. Everything is exercised from lab containers.
+#     Only exceptions: the optional D-11 (b) viewer relay (profile "browser") on 127.0.0.1:6080 and the
+#     read-only dashboard relay (profile "dashboard") on 127.0.0.1:6081.
+#   * root-ca has `network_mode: none` and the `ceremony` profile, so it is never
+#     started by `docker compose up`. It only runs for a documented ceremony.
+#   * Private keys (from Phase 2) live only in named volumes (Linux filesystem),
+#     never in this project folder.
+#
+# Images are built from pinned base images. Building needs Internet access
+# (Alpine and PyPI packages), but running the lab does not.
+# =====================================================================
+name: dhrubotara-lab
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  restart: "no"
+  init: true
+
+x-pki-image: &pki-image
+  image: dhrubotara-lab/pki-tools:local
+  build:
+    context: ./pki
+    dockerfile: Dockerfile
+
+# Lab root CA SHA-256 fingerprint from the ceremony record (B-10). Public. Services that check report
+# signatures refuse a root that does not match it (Phase 6).
+x-lab-root: &lab-root
+  LAB_ROOT_SHA256: "91:32:B4:5B:2F:BD:B6:7B:4F:11:60:7A:FB:89:A6:97:2E:41:BB:90:2B:AA:40:E8:0B:EE:9A:4B:6E:39:22:29"
+
+x-client-image: &client-image
+  image: dhrubotara-lab/lab-client:local
+  build:
+    context: ./branch-client
+    dockerfile: Dockerfile
+
+networks:
+  # Head-office internal network: nginx, apps, issuing CA. Branches are NOT attached.
+  ho-net:
+    driver: bridge
+    internal: true
+  # Simulated branch WAN: only nginx and the client/tester containers.
+  # Cut a branch link with: docker network disconnect dhrubotara-lab_wan-net dhrubotara-lab-branch-01-1
+  wan-net:
+    driver: bridge
+    internal: true
+  # D-11 (b), profile "browser" only. desk-net: doctor-browser <-> viewer-relay (internal, no Internet).
+  desk-net:
+    driver: bridge
+    internal: true
+  # The ONLY non-internal network, used solely so the two relays can publish loopback ports to the host
+  # (viewer-relay 127.0.0.1:6080, dashboard-relay 127.0.0.1:6081). Only those socat relays are attached;
+  # the browser and the dashboard themselves have no route out.
+  viewer-net:
+    driver: bridge
+  # Read-only lab dashboard (profile "dashboard"): lab-dashboard <-> dashboard-relay only. Internal, no Internet.
+  dash-net:
+    driver: bridge
+    internal: true
+
+volumes:
+  root-ca-state:      # root CA key (encrypted), cert, DB. Mounted ONLY in root-ca
+  issuing-ca-state:   # issuing CA key (encrypted), DB, CRL, event log. Mounted ONLY in issuing-ca
+  ca-transfer:        # "removable media" between root and issuing CA. Public material only
+  pki-public:         # published CA certs + CRLs (served at http://ca.dhrubotara.test/)
+  nginx-tls:          # server key + chain (Phase 3)
+  nginx-logs:
+  upload-store:       # accepted uploads only (Phase 4)
+  app-logs:
+  branch-01-state:    # BR-01 client key + cert (Phase 4)
+  branch-02-state:    # BR-02 client key + cert (Phase 4)
+  tester-state:       # rogue CA and negative-test material
+  pdf-signing-keys:   # per-pathologist signing keys, AES-256 encrypted (Phase 6, D-23). Mounted ONLY in pdf-signer
+  reports:            # synthetic report PDFs: unsigned/ (signer) and signed/ (portal serves read-only)
+  tsa-state:          # TSA service key (0600) + certificate + serial (Phase 6, D-22). Mounted ONLY in tsa
+  doctor-inbox:       # TC-22: the two report files the tester checks (public, synthetic)
+  approvals:          # Phase 7: approval requests, approver PUBLIC keys and signatures (no secrets)
+  approver-it1-key:   # Phase 7: IT-OFFICER-1's Ed25519 approval key (encrypted). Mounted ONLY in approver-it1
+  approver-it2-key:   # Phase 7: IT-OFFICER-2's key. Mounted ONLY in approver-it2
+  approver-mgr-key:   # Phase 7: LAB-MANAGER's key. Mounted ONLY in approver-mgr
+  dashboard-data:     # PUBLIC CA status copied every minute by issuing-ca (export-dashboard.sh); read by lab-dashboard
+  audit-state:        # X4: issuance auditor's append-only, hash-chained log and alerts. Mounted rw ONLY in issuance-auditor
+  portal-data:        # Phase 9a (D-36): portal accounts database. Mounted ONLY in portal-app
+  ocsp-state:         # X6: OCSP responder's delegated key (0600) + certificate + event log. Mounted ONLY in ocsp-responder
+  probe-state:        # lab-probe's health.json (TLS handshake results, public). Mounted rw ONLY in lab-probe
+
+services:
+
+  # ------------------------------------------------------------------
+  # Offline root CA. Never on a network; never started by `up`.
+  #   docker compose run --rm root-ca            (interactive ceremony shell)
+  # ------------------------------------------------------------------
+  root-ca:
+    <<: [*hardening, *pki-image]
+    profiles: ["ceremony"]
+    network_mode: none
+    cap_drop: [ALL]
+    stdin_open: true
+    tty: true
+    hostname: root-ca
+    volumes:
+      - root-ca-state:/ca/root
+      - ca-transfer:/ca/transfer
+      - ./pki/profiles:/pki/profiles:ro
+      - ./pki/scripts:/pki/scripts:ro
+    command: ["/bin/bash"]
+
+  # ------------------------------------------------------------------
+  # Online issuing CA. Head-office network only; no listening service.
+  # Operated with:  docker compose exec issuing-ca bash
+  # ------------------------------------------------------------------
+  issuing-ca:
+    <<: [*hardening, *pki-image]
+    cap_drop: [ALL]
+    hostname: issuing-ca
+    networks: [ho-net]
+    mem_limit: 128m
+    volumes:
+      - issuing-ca-state:/ca/issuing
+      - ca-transfer:/ca/transfer
+      - pki-public:/ca/public
+      - approvals:/ca/approvals          # Phase 7: requests + signatures (public material)
+      - dashboard-data:/ca/dashboard     # PUBLIC status for the read-only dashboard (never the key)
+      - ./pki/profiles:/pki/profiles:ro
+      - ./pki/scripts:/pki/scripts:ro
+    # Main process: hourly expiry / CRL-freshness check (Phase 5, R7). Needs no passphrase.
+    # Findings: `docker compose logs issuing-ca` and /ca/issuing/log/expiry-monitor.jsonl.
+    environment:
+      CHECK_INTERVAL_SEC: "3600"
+    command: ["bash", "/pki/scripts/monitor.sh"]
+
+  # ------------------------------------------------------------------
+  # Placeholder applications (head-office network only)
+  # ------------------------------------------------------------------
+  portal-app:
+    <<: *hardening
+    image: dhrubotara-lab/portal-app:local
+    build:
+      context: ./services/portal
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    hostname: portal-app
+    networks: [ho-net]
+    mem_limit: 256m
+    environment:
+      <<: *lab-root
+    volumes:
+      - app-logs:/var/log/dhrubotara
+      - reports:/reports:ro              # signed reports for download (Phase 6)
+      - portal-data:/data                # Phase 9a: accounts database (scrypt hashes, sessions, report access)
+      # Phase 9c (D-38): command center + project pages inside the portal: the SAME module and data as lab-dashboard,
+      # all read-only and all public or synthetic (no CA state, no key volume; ISO-02g checks this)
+      - ./services/lab-dashboard/dashboard.py:/srv/soc/dashboard.py:ro
+      - dashboard-data:/data/ca:ro       # public CA status export (index, events, alerts, expiry report)
+      - audit-state:/data/audit:ro       # X4 issuance-auditor log and alerts
+      - probe-state:/data/probe:ro       # lab-probe TLS handshake results
+      - pki-public:/data/pki-public:ro   # CA certificates and CRLs
+      - approvals:/data/approvals:ro     # approval requests + approver PUBLIC keys
+      - reports:/data/reports:ro         # signed report names
+      - ./evidence:/data/evidence:ro     # test logs, evidence index, screenshots
+      - ./docs:/data/docs:ro             # test plan + traceability (Evidence page, admin console)
+      - pki-public:/srv/pki-public:ro    # root/issuing certs + CRLs for the /verify page
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  upload-app:
+    <<: *hardening
+    image: dhrubotara-lab/upload-app:local
+    build:
+      context: ./services/upload-api
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    hostname: upload-app
+    networks: [ho-net]
+    mem_limit: 192m
+    volumes:
+      - upload-store:/srv/uploads
+      - app-logs:/var/log/dhrubotara
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ------------------------------------------------------------------
+  # Phase 6 (R8): lab Time-Stamping Authority (RFC 3161, D-22). Head office only.
+  # ------------------------------------------------------------------
+  tsa:
+    <<: *hardening
+    image: dhrubotara-lab/tsa:local
+    build:
+      context: ./services/tsa
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    hostname: tsa
+    networks: [ho-net]
+    mem_limit: 64m
+    volumes:
+      - tsa-state:/tsa
+
+  # ------------------------------------------------------------------
+  # Extension X6 (D-35): OCSP responder for Issuing CA 1. Head office only; nginx staples its answers and
+  # publishes it at http://ocsp.dhrubotara.test/. Own DELEGATED key (OCSP-xx), never the issuing-CA key.
+  # Status comes from the CA's public index.txt export (dashboard-data, read-only).
+  # ------------------------------------------------------------------
+  ocsp-responder:
+    <<: *hardening
+    image: dhrubotara-lab/ocsp-responder:local
+    build:
+      context: ./services/ocsp-responder
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    hostname: ocsp-responder
+    networks: [ho-net]
+    mem_limit: 64m
+    volumes:
+      - ocsp-state:/ocsp                    # responder key (0600) + certificate + event log
+      - dashboard-data:/feed:ro             # PUBLIC CA status export (index.txt, exported_at.txt)
+
+  # ------------------------------------------------------------------
+  # Phase 6 (R8): report signing tool. Not a server; never started by `up`. A pathologist runs:
+  #   docker compose run --rm pdf-signer report-sign sign --signer PATH-01 --report R-0001
+  # On ho-net only to reach the TSA.
+  # ------------------------------------------------------------------
+  pdf-signer:
+    <<: *hardening
+    image: dhrubotara-lab/pdf-signer:local
+    build:
+      context: ./services/pdf-signing
+    profiles: ["signing"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    stdin_open: true
+    tty: true
+    networks: [ho-net]
+    mem_limit: 256m
+    environment:
+      <<: *lab-root
+      TSA_URL: "http://tsa:8318/"
+    volumes:
+      - pdf-signing-keys:/signing
+      - reports:/reports
+      - pki-public:/srv/pki-public:ro
+
+  # ------------------------------------------------------------------
+  # Head-office reverse proxy: the ONLY container on both networks.
+  # All lab hostnames resolve to it on wan-net (Docker embedded DNS).
+  # ------------------------------------------------------------------
+  nginx:
+    <<: *hardening
+    image: dhrubotara-lab/nginx:local
+    build:
+      context: ./nginx
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE, DAC_OVERRIDE]
+    hostname: nginx
+    mem_limit: 96m
+    depends_on:
+      portal-app:
+        condition: service_healthy
+      upload-app:
+        condition: service_healthy
+    networks:
+      ho-net: {}
+      wan-net:
+        aliases:
+          - portal.dhrubotara.test
+          - doctor.dhrubotara.test
+          - upload.dhrubotara.test
+          - ca.dhrubotara.test
+          - ocsp.dhrubotara.test    # X6: OCSP responder, published over plain HTTP (signed answers)
+          - wrong.dhrubotara.test     # deliberately NOT in any certificate SAN (TC-03)
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/bin:/opt/lab:ro
+      - nginx-tls:/etc/nginx/tls:ro
+      - pki-public:/srv/pki-public:ro
+      - nginx-logs:/var/log/nginx
+    # Phase 5: nginx + the CRL watcher, which reloads nginx when a new CRL is published (D-19).
+    environment:
+      CRL_POLL_SEC: "10"
+    command: ["/bin/sh", "/opt/lab/start.sh"]
+
+  # ------------------------------------------------------------------
+  # Branch clients (one per branch identity) and a tester/attacker box.
+  # WAN only: they can reach nginx and nothing else.
+  # ------------------------------------------------------------------
+  branch-01:
+    <<: [*hardening, *client-image]
+    cap_drop: [ALL]
+    hostname: branch-01
+    networks: [wan-net]
+    mem_limit: 96m
+    environment:
+      BRANCH_ID: BR-01
+    volumes:
+      - branch-01-state:/branch
+    command: ["sleep", "infinity"]
+
+  branch-02:
+    <<: [*hardening, *client-image]
+    cap_drop: [ALL]
+    hostname: branch-02
+    networks: [wan-net]
+    mem_limit: 96m
+    environment:
+      BRANCH_ID: BR-02
+    volumes:
+      - branch-02-state:/branch
+    command: ["sleep", "infinity"]
+
+  tester:
+    <<: [*hardening, *client-image]
+    cap_drop: [ALL]
+    hostname: tester
+    networks: [wan-net]
+    mem_limit: 128m
+    volumes:
+      - tester-state:/tester
+      - ./tests:/tests:ro
+    command: ["sleep", "infinity"]
+
+  # ------------------------------------------------------------------
+  # D-11 (b): "doctor's PC" for TC-22 and the demo video. Profile "browser": started only with
+  #   docker compose --profile browser up -d doctor-browser viewer-relay
+  # and stopped after the session. View it at http://127.0.0.1:6080/vnc.html (this PC only).
+  # ------------------------------------------------------------------
+  doctor-browser:
+    <<: *hardening
+    image: dhrubotara-lab/doctor-browser:local
+    build:
+      context: ./services/doctor-browser
+    profiles: ["browser"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp, "/home/doctor:uid=10004,gid=10004"]
+    shm_size: 512m
+    mem_limit: 1g
+    hostname: doctor-pc
+    networks: [wan-net, desk-net]
+    environment:
+      <<: *lab-root
+    volumes:
+      - doctor-inbox:/home/doctor/Received:ro
+
+  viewer-relay:
+    <<: *hardening
+    image: dhrubotara-lab/viewer-relay:local
+    build:
+      context: ./services/doctor-browser   # small context; the Dockerfile below copies nothing
+      dockerfile_inline: |
+        FROM alpine:3.22
+        RUN apk add --no-cache socat
+        USER 65534:65534
+    profiles: ["browser"]
+    cap_drop: [ALL]
+    read_only: true
+    mem_limit: 32m
+    networks: [desk-net, viewer-net]
+    ports:
+      - "127.0.0.1:6080:6080"     # loopback only: not reachable from other computers
+    depends_on: [doctor-browser]
+    command: ["socat", "TCP-LISTEN:6080,fork,reuseaddr", "TCP:doctor-browser:6080"]
+
+  # ------------------------------------------------------------------
+  # Extension X4: independent issuance auditor (pki/auditor/auditor.sh). NO network; reads only the PUBLIC export
+  # (every signed certificate + CA event log) and the public CA chain; writes only its own hash-chained log.
+  # ------------------------------------------------------------------
+  issuance-auditor:
+    <<: [*hardening, *pki-image]
+    network_mode: none
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 64m
+    volumes:
+      - dashboard-data:/feed:ro
+      - pki-public:/pub-root:ro
+      - audit-state:/audit
+      - ./pki/profiles:/pki/profiles:ro
+      - ./pki/auditor:/opt/auditor:ro
+    environment:
+      PUB: /pub-root/certs
+    entrypoint: ["bash", "/opt/auditor/auditor.sh"]
+
+  # ------------------------------------------------------------------
+  # Read-only lab dashboard (profile "dashboard"): the whole project on one site, for the team, the demo and the
+  # presentation. http://127.0.0.1:6081 on the host only. GET pages only, every mount read-only, NO CA state volume.
+  #   docker compose --profile dashboard up -d lab-dashboard dashboard-relay
+  # ------------------------------------------------------------------
+  lab-dashboard:
+    <<: *hardening
+    image: dhrubotara-lab/lab-dashboard:local
+    build:
+      context: ./services/lab-dashboard
+    profiles: ["dashboard"]
+    cap_drop: [ALL]
+    read_only: true
+    mem_limit: 96m
+    networks: [dash-net]
+    volumes:
+      - dashboard-data:/data/ca:ro          # public CA status (index, logs, expiry report)
+      - audit-state:/data/audit:ro          # X4 issuance-auditor log and alerts
+      - probe-state:/data/probe:ro          # lab-probe service health (TLS handshakes from the WAN)
+      - pki-public:/data/pki-public:ro      # CA certificates and CRLs (public)
+      - approvals:/data/approvals:ro        # requests, signatures, approver PUBLIC keys
+      - reports:/data/reports:ro            # signed synthetic reports (names listed)
+      - ./evidence:/data/evidence:ro        # test logs and the evidence index
+      - ./docs:/data/docs:ro                # requirements traceability
+
+  # Synthetic service monitor for the dashboard: real TLS handshakes from the branch WAN every minute
+  # (handshakes only: no HTTP request, so nothing is added to nginx's access log; no client key or certificate).
+  lab-probe:
+    <<: [*hardening, *client-image]
+    profiles: ["dashboard"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 64m
+    networks: [wan-net]
+    environment: *lab-root
+    volumes:
+      - probe-state:/probe                  # health.json (its only writable place)
+      - pki-public:/pub:ro                  # PUBLIC lab root certificate (fingerprint-checked)
+      - ./services/lab-probe:/opt/probe:ro
+    command: ["python3", "/opt/probe/probe.py"]
+
+  dashboard-relay:
+    <<: *hardening
+    image: dhrubotara-lab/viewer-relay:local
+    build:
+      context: ./services/doctor-browser
+      dockerfile_inline: |
+        FROM alpine:3.22
+        RUN apk add --no-cache socat
+        USER 65534:65534
+    profiles: ["dashboard"]
+    cap_drop: [ALL]
+    read_only: true
+    mem_limit: 32m
+    networks: [dash-net, viewer-net]
+    ports:
+      - "127.0.0.1:6081:6081"     # loopback only: not reachable from other computers
+    depends_on: [lab-dashboard]
+    command: ["socat", "TCP-LISTEN:6081,fork,reuseaddr", "TCP:lab-dashboard:8080"]
+
+  # D-39, profile "chrome": open the website in the host's own browser at https://portal.dhrubotara.test.
+  # A plain TCP pass-through on loopback: TLS still runs end to end between the host browser and nginx (the relay
+  # holds no certificate and cannot read the traffic). The host needs a hosts-file line and the PUBLIC lab root
+  # certificate in its trust store (docs/host-browser.md). Not reachable from other computers.
+  site-relay:
+    <<: *hardening
+    image: dhrubotara-lab/viewer-relay:local
+    build:
+      context: ./services/doctor-browser
+      dockerfile_inline: |
+        FROM alpine:3.22
+        RUN apk add --no-cache socat
+        USER 65534:65534
+    profiles: ["chrome"]
+    cap_drop: [ALL]
+    read_only: true
+    mem_limit: 32m
+    networks: [wan-net, viewer-net]
+    ports:
+      - "127.0.0.1:443:8443"      # loopback only: HTTPS to the portal (TLS end to end)
+      - "127.0.0.1:80:8080"       # loopback only: http://ca.dhrubotara.test CRL + CA certificates, so the host
+                                  # browser's revocation check works (all other HTTP names answer 301 to HTTPS)
+    depends_on: [nginx]
+    command: ["sh", "-c", "socat TCP-LISTEN:8080,fork,reuseaddr TCP:nginx:80 & exec socat TCP-LISTEN:8443,fork,reuseaddr TCP:nginx:443"]
+
+  # ------------------------------------------------------------------
+  # Phase 7 (R13, D-09, D-26): one approver "PC" per role. No network at all; each holds ONLY its own key.
+  #   docker compose run --rm approver-it1 keygen | list | approve REQ-...
+  # ------------------------------------------------------------------
+  approver-it1: &approver
+    <<: [*hardening, *pki-image]
+    profiles: ["approvals"]
+    network_mode: none
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    stdin_open: true
+    tty: true
+    mem_limit: 64m
+    environment:
+      APPROVER_ROLE: IT-OFFICER-1
+    volumes:
+      - approver-it1-key:/approver
+      - approvals:/approvals
+      - ./pki/approver:/opt/approver:ro
+    entrypoint: ["bash", "/opt/approver/approver.sh"]
+
+  approver-it2:
+    <<: *approver
+    environment:
+      APPROVER_ROLE: IT-OFFICER-2
+    volumes:
+      - approver-it2-key:/approver
+      - approvals:/approvals
+      - ./pki/approver:/opt/approver:ro
+
+  approver-mgr:
+    <<: *approver
+    environment:
+      APPROVER_ROLE: LAB-MANAGER
+    volumes:
+      - approver-mgr-key:/approver
+      - approvals:/approvals
+      - ./pki/approver:/opt/approver:ro

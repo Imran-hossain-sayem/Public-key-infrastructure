@@ -1,0 +1,133 @@
+# =====================================================================
+# Dhrubotara Lab Issuing CA 1: OpenSSL configuration (online issuing CA)
+#
+# Used ONLY inside the `issuing-ca` container by:
+#   /pki/scripts/issuing-init.sh   create the issuing-CA key + CSR (for the root)
+#   /pki/scripts/issue-cert.sh     issue a leaf certificate from a profile below
+#   /pki/scripts/gen-crl.sh        publish the issuing-CA CRL
+#
+# issue-cert.sh never passes this file to OpenSSL directly. It writes a temporary copy
+# with a validated [ san_names ] section appended (see the server_cert profile).
+#
+# D-03: CA key ECDSA P-384 / SHA-384; leaf keys ECDSA P-256 (P-384 also accepted).
+# D-04: server 90 d · branch client 180 d · document signing 365 d · TSA 365 d (D-22) · CRL nextUpdate 48 h.
+# This file contains no secrets.
+# =====================================================================
+
+[ default ]
+lab_pub_url = http://ca.dhrubotara.test
+
+# ---------------------------------------------------------------------
+# Issuing-CA certificate request (sent to the offline root)
+# ---------------------------------------------------------------------
+[ req ]
+prompt             = no
+distinguished_name = dn_issuing
+string_mask        = utf8only
+default_md         = sha384
+
+[ dn_issuing ]
+C  = BD
+O  = Dhrubotara Diagnostics Ltd (Lab)
+OU = PKI Lab - not for production
+CN = Dhrubotara Lab Issuing CA 1
+
+# ---------------------------------------------------------------------
+# CA database
+# ---------------------------------------------------------------------
+[ ca ]
+default_ca = issuing_ca
+
+[ issuing_ca ]
+dir               = /ca/issuing
+certs             = $dir/certs
+crl_dir           = $dir/crl
+new_certs_dir     = $dir/newcerts
+database          = $dir/index.txt
+serial            = $dir/serial
+rand_serial       = yes
+crlnumber         = $dir/crlnumber
+certificate       = $dir/certs/issuing-ca.cert.pem
+private_key       = $dir/private/issuing-ca.key.pem
+crl               = $dir/crl/issuing-ca.crl.pem
+crl_extensions    = crl_ext
+default_md        = sha384
+default_days      = 90                 # overridden per profile by issue-cert.sh
+default_crl_days  = 2                  # 48 h nextUpdate (D-04, D-05)
+unique_subject    = no                 # renewal overlap: old and new cert can coexist briefly
+email_in_dn       = no
+copy_extensions   = none               # a CSR can NEVER add SANs, CA:TRUE or EKUs
+preserve          = no
+policy            = policy_leaf
+name_opt          = ca_default
+cert_opt          = ca_default
+
+[ policy_leaf ]
+countryName            = match
+organizationName       = match
+organizationalUnitName = supplied
+commonName             = supplied
+
+# ---------------------------------------------------------------------
+# Leaf profiles. issue-cert.sh selects one with -extensions <name>.
+# Every profile is CA:FALSE, has exactly ONE extended key usage, and points to the CRL.
+# A certificate from one profile fails validation for any other purpose (TC-04, TC-16).
+# ---------------------------------------------------------------------
+
+# TLS server (nginx virtual hosts). SANs come ONLY from issue-cert.sh's validated list.
+[ server_cert ]
+basicConstraints       = critical, CA:FALSE
+keyUsage               = critical, digitalSignature
+extendedKeyUsage       = serverAuth
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid, issuer
+subjectAltName         = @san_names
+crlDistributionPoints  = URI:${lab_pub_url}/crl/issuing-ca.crl
+authorityInfoAccess    = caIssuers;URI:${lab_pub_url}/certs/issuing-ca.crt
+
+# Branch upload device (mTLS client). Identity is the subject CN, e.g. BR-01.
+[ branch_client_cert ]
+basicConstraints       = critical, CA:FALSE
+keyUsage               = critical, digitalSignature
+extendedKeyUsage       = clientAuth
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid, issuer
+crlDistributionPoints  = URI:${lab_pub_url}/crl/issuing-ca.crl
+authorityInfoAccess    = caIssuers;URI:${lab_pub_url}/certs/issuing-ca.crt
+
+# Per-pathologist PDF report signing (D-07).
+# id-kp-documentSigning (1.3.6.1.5.5.7.3.36) is defined in RFC 9336.
+[ doc_signing_cert ]
+basicConstraints       = critical, CA:FALSE
+keyUsage               = critical, digitalSignature, nonRepudiation
+extendedKeyUsage       = 1.3.6.1.5.5.7.3.36
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid, issuer
+crlDistributionPoints  = URI:${lab_pub_url}/crl/issuing-ca.crl
+authorityInfoAccess    = caIssuers;URI:${lab_pub_url}/certs/issuing-ca.crt
+
+# Lab Time-Stamping Authority (RFC 3161, Phase 6, D-22). RFC 3161 section 2.3 requires the
+# extended key usage timeStamping, marked critical, and nothing else.
+[ tsa_cert ]
+basicConstraints       = critical, CA:FALSE
+keyUsage               = critical, digitalSignature, nonRepudiation
+extendedKeyUsage       = critical, timeStamping
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid, issuer
+crlDistributionPoints  = URI:${lab_pub_url}/crl/issuing-ca.crl
+authorityInfoAccess    = caIssuers;URI:${lab_pub_url}/certs/issuing-ca.crt
+
+# Lab OCSP responder (extension X6, D-35): a DELEGATED responder (RFC 6960 §4.2.2.2) signs OCSP answers for
+# certificates of Issuing CA 1. EKU OCSPSigning (critical) and nothing else. id-pkix-ocsp-nocheck: clients do not
+# check the responder certificate's own revocation status, so it is kept short-lived instead (90 days at most).
+[ ocsp_cert ]
+basicConstraints       = critical, CA:FALSE
+keyUsage               = critical, digitalSignature
+extendedKeyUsage       = critical, OCSPSigning
+noCheck                = ignored
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid, issuer
+authorityInfoAccess    = caIssuers;URI:${lab_pub_url}/certs/issuing-ca.crt
+
+[ crl_ext ]
+authorityKeyIdentifier = keyid:always

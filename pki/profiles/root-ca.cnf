@@ -1,0 +1,92 @@
+# =====================================================================
+# Dhrubotara Lab Root CA R1: OpenSSL configuration (offline root)
+#
+# Used ONLY inside the `root-ca` container (network_mode: none) by:
+#   /pki/scripts/root-init.sh            create the root key + self-signed cert
+#   /pki/scripts/root-sign-issuing.sh    sign the issuing-CA certificate
+#   /pki/scripts/root-gen-crl.sh         publish the root CRL
+#
+# Algorithms and lifetimes follow decisions D-03 and D-04
+# (ECDSA P-384 / SHA-384; root 5 years; issuing CA 2 years).
+# The private key is encrypted (AES-256) with a passphrase that a student types
+# at the OpenSSL prompt (D-08). This file contains no secrets.
+# =====================================================================
+
+[ default ]
+lab_pub_url = http://ca.dhrubotara.test
+
+# ---------------------------------------------------------------------
+# Self-signed root certificate request (openssl req -x509)
+# ---------------------------------------------------------------------
+[ req ]
+prompt             = no
+distinguished_name = dn_root
+string_mask        = utf8only
+default_md         = sha384
+x509_extensions    = v3_root_ca
+
+[ dn_root ]
+C  = BD
+O  = Dhrubotara Diagnostics Ltd (Lab)
+OU = PKI Lab - not for production
+CN = Dhrubotara Lab Root CA R1
+
+# ---------------------------------------------------------------------
+# The root's own CA database (it only ever signs issuing-CA certificates)
+# ---------------------------------------------------------------------
+[ ca ]
+default_ca = root_ca
+
+[ root_ca ]
+dir              = /ca/root
+certs            = $dir/certs
+crl_dir          = $dir/crl
+new_certs_dir    = $dir/newcerts
+database         = $dir/index.txt
+serial           = $dir/serial
+rand_serial      = yes                  # unpredictable 128-bit serial numbers
+crlnumber        = $dir/crlnumber
+certificate      = $dir/certs/root-ca.cert.pem
+private_key      = $dir/private/root-ca.key.pem
+crl              = $dir/crl/root-ca.crl.pem
+crl_extensions   = crl_ext
+default_md       = sha384
+default_days     = 730                  # issuing CA: 2 years (D-04)
+default_crl_days = 180                  # offline root: CRL re-signed at a ceremony every <= 6 months
+unique_subject   = no                   # allows an overlapping issuing-CA renewal
+email_in_dn      = no
+copy_extensions  = none                 # NEVER copy extensions from a CSR
+preserve         = no
+policy           = policy_issuing_ca
+name_opt         = ca_default
+cert_opt         = ca_default
+
+# The issuing CA must belong to the same organization as the root.
+[ policy_issuing_ca ]
+countryName            = match
+organizationName       = match
+organizationalUnitName = optional
+commonName             = supplied
+
+# ---------------------------------------------------------------------
+# Extensions
+# ---------------------------------------------------------------------
+[ v3_root_ca ]
+subjectKeyIdentifier = hash
+basicConstraints     = critical, CA:TRUE
+keyUsage             = critical, keyCertSign, cRLSign
+
+[ v3_issuing_ca ]
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid:always
+# pathlen:0 means the issuing CA may sign end-entity certificates only, never another CA.
+basicConstraints       = critical, CA:TRUE, pathlen:0
+keyUsage               = critical, keyCertSign, cRLSign
+# Name constraints: the issuing CA can only certify host names under the lab domain.
+# A certificate it issues for any real domain fails validation (tested by PRF checks).
+nameConstraints        = critical, permitted;DNS:dhrubotara.test, permitted;email:dhrubotara.test
+crlDistributionPoints  = URI:${lab_pub_url}/crl/root-ca.crl
+authorityInfoAccess    = caIssuers;URI:${lab_pub_url}/certs/root-ca.crt
+
+[ crl_ext ]
+authorityKeyIdentifier = keyid:always

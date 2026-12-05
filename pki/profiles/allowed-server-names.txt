@@ -1,0 +1,10 @@
+# Host names the issuing CA may put in a TLS server certificate (server profile).
+# issue-cert.sh refuses any SAN that is not listed here (policy check).
+# The issuing CA certificate's nameConstraints also limit it to *.dhrubotara.test,
+# so even a bypassed script cannot produce a valid certificate for a real domain.
+#
+# wrong.dhrubotara.test is deliberately NOT listed: TC-03 needs a name with no certificate.
+portal.dhrubotara.test
+doctor.dhrubotara.test
+upload.dhrubotara.test
+ca.dhrubotara.test

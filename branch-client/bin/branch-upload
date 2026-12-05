@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# =====================================================================
+# Branch upload client (Phase 4, R6). Sends ONE synthetic patient registration to
+# https://upload.dhrubotara.test/upload over mutual TLS.
+#
+#   branch-upload [--upload-id UUID] [--cert FILE --key FILE] [--no-cert] [--body-branch ID]
+#
+# Defaults: the device certificate /branch/tls/client-chain.pem + /branch/tls/client.key and the
+# lab root /branch/trust/root-ca.pem as the ONLY trust anchor (the server is verified too).
+# A random upload id is used unless one is given; resending the same id is safe (stored once).
+# Prints the HTTP status and the JSON reply. Exit 0 only for 201 (stored) or 200 (duplicate).
+# All data is synthetic.
+# =====================================================================
+set -euo pipefail
+cert=/branch/tls/client-chain.pem key=/branch/tls/client.key ca=/branch/trust/root-ca.pem
+[ -s "$ca" ] || ca=/tester/trust/root-ca.pem
+uid="$(cat /proc/sys/kernel/random/uuid)" body_branch="" use_cert=yes
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --upload-id)   uid="$2"; shift 2 ;;
+    --cert)        cert="$2"; shift 2 ;;
+    --key)         key="$2"; shift 2 ;;
+    --no-cert)     use_cert=no; shift ;;
+    --body-branch) body_branch="$2"; shift 2 ;;
+    *) echo "unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+ref="SYN-$(printf '%06d' $(( $(od -An -N3 -tu4 /dev/urandom) % 1000000 )))"
+now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+if [ -n "$body_branch" ]; then bb=",\"branch_id\":\"$body_branch\""; else bb=""; fi
+body="{\"upload_id\":\"$uid\"$bb,\"patient_ref\":\"$ref\",\"tests\":[\"CBC\",\"LFT\"],\"collected_at\":\"$now\"}"
+
+args=(-sS --max-time 10 --cacert "$ca" -H 'Content-Type: application/json' --data-binary "$body"
+      -o /tmp/branch-upload.out -w '%{http_code}')
+[ "$use_cert" = yes ] && args+=(--cert "$cert" --key "$key")
+code="$(curl "${args[@]}" https://upload.dhrubotara.test/upload)" || { rc=$?; echo "HTTP 000 (curl exit $rc)"; exit 1; }
+echo "HTTP $code upload_id=$uid"
+cat /tmp/branch-upload.out 2>/dev/null; echo
+case "$code" in 200|201) exit 0 ;; *) exit 1 ;; esac
