@@ -50,7 +50,7 @@ def check_as(b: "pi.Browser", pdf_path: str) -> dict:
 def setup() -> None:
     os.makedirs(D, exist_ok=True)
     os.chmod(D, 0o700)
-    email = f"pdf-verifier-{secrets.token_hex(3)}@staff.dhrubotara.test"
+    email = f"pdf-verifier-{secrets.token_hex(3)}@staff.healthandhope.test"
     with open(f"{D}/pw", "w") as f:
         f.write("pdf " + secrets.token_urlsafe(18))
     with open(f"{D}/email", "w") as f:

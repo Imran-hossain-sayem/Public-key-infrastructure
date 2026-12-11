@@ -49,11 +49,12 @@ Self-registration can only create **patients**: the role is fixed on the server 
 
 ## 4. Administrator commands (run by a student)
 ```
-docker compose exec portal-app python -m app.admin create-user --role doctor --email dr.rahman@staff.dhrubotara.test --name "Dr. Synthetic Rahman"
+docker compose exec portal-app python -m app.admin create-user --role doctor --email dr.rahman@staff.healthandhope.test --name "Dr. Synthetic Rahman"
         # asks for the new password twice; type it yourself (it is never shown or logged)
 docker compose exec portal-app python -m app.admin grant-report R-0002 --email <patient e-mail>
 docker compose exec portal-app python -m app.admin list-users
 docker compose exec portal-app python -m app.admin set-branch --email <patient e-mail> --branch BR-01   # patients only (D-43)
+docker compose exec portal-app python -m app.admin set-email --email <old e-mail> --new <new e-mail>      # signs the account out; password unchanged
 docker compose exec portal-app python -m app.admin unlock --email <e-mail>
 docker compose exec portal-app python -m app.admin verify-audit
 ```

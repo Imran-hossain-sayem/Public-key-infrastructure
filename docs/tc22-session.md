@@ -17,7 +17,7 @@ Firefox inside the lab (the "doctor's PC"), shown in a normal browser window on 
    You see Firefox on the doctor's PC, open on the lab home page (`https://portal.dhrubotara.test/`). Click inside it once.
    (`http://127.0.0.1:6080/` alone also works: it forwards to the viewer.)
 5. Since D-40 the check page needs an account: have a doctor account ready for the tester (for example the demo
-   doctor `dr.farhana@staff.dhrubotara.test`) and write its e-mail and password on the guide sheet. Signing in
+   doctor `dr.farhana@staff.healthandhope.test`) and write its e-mail and password on the guide sheet. Signing in
    with it is part of what the tester has to manage alone.
 
 ## What you tell the tester (read it out, nothing more)

@@ -9,6 +9,7 @@
   revoke-report R-0001 --email E     take the access away again
   list-users                         e-mail, role, state (no password hashes)
   set-branch --email E --branch BR-nn   a patient's home branch (D-43)
+  set-email --email OLD --new NEW    change an account's sign-in e-mail (signs it out everywhere; password unchanged)
   unlock --email E | disable --email E | enable --email E | delete-user --email E
   verify-audit                       check the hash chain of the security audit log
 Every change is written to the security audit log with actor "cli".
@@ -49,6 +50,9 @@ def main(argv=None) -> int:
     q = sp.add_parser("set-branch")
     q.add_argument("--email", required=True)
     q.add_argument("--branch", required=True, choices=["BR-01", "BR-02", "BR-03"])
+    q = sp.add_parser("set-email")
+    q.add_argument("--email", required=True)
+    q.add_argument("--new", required=True)
     for name in ("unlock", "disable", "enable", "delete-user"):
         sp.add_parser(name).add_argument("--email", required=True)
     sp.add_parser("verify-audit")
@@ -104,6 +108,21 @@ def main(argv=None) -> int:
         store.set_branch(c, u["id"], a.branch)
         audit("admin.patient.branch", actor="cli", user_id=u["id"], branch=a.branch)
         print(f"{u['email']}: home branch {a.branch}")
+    elif a.cmd == "set-email":
+        u = need_user(c, a.email)
+        new = a.new.strip().lower()
+        if not sec.EMAIL_RE.match(new) or len(new) > 120:
+            sys.exit("ERROR: not a valid e-mail address")
+        if not new.endswith(".test"):
+            sys.exit("ERROR: lab accounts use .test e-mail addresses only")
+        if store.user_by_email(c, new):
+            sys.exit(f"ERROR: an account with e-mail {new} already exists")
+        c.execute("UPDATE users SET email=? WHERE id=?", (new, u["id"]))
+        c.execute("DELETE FROM sessions WHERE user_id=?", (u["id"],))
+        # the audit log keeps only hash prefixes of e-mail addresses (privacy, T-27)
+        audit("admin.user.email", actor="cli", user_id=u["id"], old_email_sha256=sec.token_hash(u["email"])[:16],
+              new_email_sha256=sec.token_hash(new)[:16])
+        print(f"{u['email']} -> {new} (signed out; password unchanged)")
     elif a.cmd in ("unlock", "disable", "enable"):
         u = need_user(c, a.email)
         sql = {"unlock": "UPDATE users SET failed=0, locked_until=0 WHERE id=?",

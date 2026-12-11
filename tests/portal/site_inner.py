@@ -30,7 +30,7 @@ def setup() -> None:
     run = secrets.token_hex(3)
     s = {"run": run}
     for who, dom in (("adm", "staff"), ("doc", "staff"), ("pat", "patients")):
-        s[f"{who}_email"] = f"tc30-{who}-{run}@{dom}.dhrubotara.test"
+        s[f"{who}_email"] = f"tc30-{who}-{run}@{dom}.healthandhope.test"
         s[f"{who}_pw"] = "tc30 " + secrets.token_urlsafe(18)
         with open(f"{D}/{who}.pw", "w") as f:
             f.write(s[f"{who}_pw"])

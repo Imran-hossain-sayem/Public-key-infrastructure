@@ -31,7 +31,7 @@ def setup() -> None:
     run = secrets.token_hex(3)
     s = {"run": run}
     for who, dom in (("p", "patients"), ("d1", "staff"), ("d2", "staff"), ("s", "staff"), ("b1", "staff")):
-        s[f"{who}_email"] = f"tc29-{who}-{run}@{dom}.dhrubotara.test"
+        s[f"{who}_email"] = f"tc29-{who}-{run}@{dom}.healthandhope.test"
         s[f"{who}_pw"] = "tc29 " + secrets.token_urlsafe(18)
         with open(f"{D}/{who}.pw", "w") as f:
             f.write(s[f"{who}_pw"])  # no newline: the branch PCs read it with curl --data-urlencode password@file
@@ -76,7 +76,7 @@ def stage1() -> None:
     _, _, pb = p.get("/patient")
     say(code == 303 and "released" in h.get("location", "") and b"R-0003" in pb,
         "Q-03 staff release the signed R-0003 to the patient: it appears on the patient's dashboard")
-    _, h, _ = st.post("/staff/release", {"report": "R-0003", "email": "nobody-" + s["run"] + "@patients.dhrubotara.test"}, page="/staff")
+    _, h, _ = st.post("/staff/release", {"report": "R-0003", "email": "nobody-" + s["run"] + "@patients.healthandhope.test"}, page="/staff")
     say("noaccount" in h.get("location", ""), "Q-04 release to an e-mail without an account is refused")
     codes = {x: st.get(x)[0] for x in ("/reports/R-0003.pdf", "/patient", "/doctor", "/admin")}
     say(all(c == 403 for c in codes.values()), f"Q-05 staff cannot download reports or open other portals: {codes}")

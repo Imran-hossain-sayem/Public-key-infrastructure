@@ -91,7 +91,7 @@ def setup() -> None:
     run = secrets.token_hex(3)
     s = {"run": run}
     for who in ("a", "b", "doc"):
-        s[f"{who}_email"] = f"tc28-{who}-{run}@patients.dhrubotara.test" if who != "doc" else f"tc28-doc-{run}@staff.dhrubotara.test"
+        s[f"{who}_email"] = f"tc28-{who}-{run}@patients.healthandhope.test" if who != "doc" else f"tc28-doc-{run}@staff.healthandhope.test"
         s[f"{who}_pw"] = "tc28 " + secrets.token_urlsafe(18)  # throwaway, random, never printed
     with open(f"{D}/state.json", "w") as f:
         json.dump(s, f)
@@ -139,7 +139,7 @@ def stage1() -> None:
 
     a = Browser()
     st, _, body = login(a, s["a_email"], s["a_pw"] + "wrong")
-    st_u, _, body_u = login(Browser(), "nobody-" + s["run"] + "@patients.dhrubotara.test", s["a_pw"])
+    st_u, _, body_u = login(Browser(), "nobody-" + s["run"] + "@patients.healthandhope.test", s["a_pw"])
     generic = b"E-mail or password is wrong"
     say(st == 401 and st_u == 401 and generic in body and generic in body_u,
         "P-06a wrong password and unknown account get the same generic refusal (HTTP 401)")
