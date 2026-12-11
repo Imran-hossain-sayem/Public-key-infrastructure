@@ -364,18 +364,18 @@ def page(title: str, body: str, *, user=None, csrf: str = "", active: str = "", 
                          for k, v, s in status) + "</div></div>")
     soc_link = '<link rel="stylesheet" href="/static/soc.css">' if soc_css else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>{esc(title)} · Dhrubotara Diagnostics</title>
+<title>{esc(title)} · Health &amp; Hope Diagnostic Center</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/portal.css">{soc_link}<script src="/static/portal.js" defer></script></head><body>
 {bar}<header class="top"><div class="in">
-<a class="brand" href="{"/branch" if branch_pc else "/"}">{LOGO}<span><span class="bname">DHRUBOTARA DIAGNOSTICS</span><br>
+<a class="brand" href="{"/branch" if branch_pc else "/"}">{LOGO}<span><span class="bname">HEALTH &amp; HOPE DIAGNOSTIC CENTER</span><br>
 <span class="bsub">PKI-secured laboratory · Dhaka</span></span></a>
 <button class="navbtn" type="button" aria-label="Menu" aria-expanded="false">{icon("menu")}</button>
 <nav class="nav">{links}</nav><div class="side">{side}</div></div></header>
 <main>{body}</main>
-<footer><div class="in"><span>© Dhrubotara Diagnostics Ltd. · Dhaka</span>
-<span class="fl">{icon("lock")}TLS 1.3 · certificates from the Dhrubotara CA</span></div></footer>
+<footer><div class="in"><span>© Health &amp; Hope Diagnostic Center · Dhaka</span>
+<span class="fl">{icon("lock")}TLS 1.3 · certificates from our own certificate authority</span></div></footer>
 </body></html>"""
 
 

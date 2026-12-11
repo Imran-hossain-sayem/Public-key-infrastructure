@@ -120,10 +120,10 @@ def check(data: bytes) -> dict:
     except Exception as e:  # noqa: BLE001
         return _result("RED", "The file is damaged or is not a valid PDF.", RED_ADVICE, reason="unreadable", error=str(e)[:200], **base)
     if not sigs:
-        return _result("RED", "This report has NO digital signature. It is not a genuine signed Dhrubotara report.",
+        return _result("RED", "This report has NO digital signature. It is not a genuine signed Health & Hope report.",
                        RED_ADVICE, reason="unsigned", **base)
     if len(sigs) > 1:
-        return _result("RED", "This report has more than one signature, which genuine Dhrubotara reports never have.",
+        return _result("RED", "This report has more than one signature, which genuine Health & Hope reports never have.",
                        RED_ADVICE, reason="multiple_signatures", **base)
 
     vc = ValidationContext(trust_roots=[ax509.Certificate.load(root.public_bytes(_der()))],
@@ -155,7 +155,7 @@ def check(data: bytes) -> dict:
     ou = [v.value for v in signer.subject.get_attributes_for_oid(NameOID.ORGANIZATIONAL_UNIT_NAME)]
     base.update(signer=cn, signer_serial=format(signer.serial_number, "X"))
     if not st.trusted:
-        return _result("RED", f"This report was NOT signed by Dhrubotara (the signature says \"{cn}\" but it does not come from the lab).",
+        return _result("RED", f"This report was NOT signed by Health & Hope (the signature says \"{cn}\" but it does not come from the lab).",
                        RED_ADVICE, reason="untrusted_signer", **base)
 
     # ---- 2. signer certificate type ---------------------------------------------
@@ -202,7 +202,7 @@ def check(data: bytes) -> dict:
         base[f"{who}_note"] = (f"Certificate later withdrawn on {when:%Y-%m-%d} ({reason.replace('_', ' ')}); "
                                "this report was signed before that and stays valid.")
 
-    return _result("GREEN", f"Genuine report. Signed by Dhrubotara pathologist {cn} on {base['signed_at']} and not changed since.",
+    return _result("GREEN", f"Genuine report. Signed by Health & Hope pathologist {cn} on {base['signed_at']} and not changed since.",
                    GREEN_ADVICE, reason="ok", **base)
 
 

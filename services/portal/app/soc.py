@@ -22,7 +22,7 @@ except Exception as e:  # noqa: BLE001  (the site must still work without it; th
     LOAD_ERROR = f"{type(e).__name__}: {e}"
 
 SECTIONS = {  # key -> (portal path, title, dashboard function name, lead)
-    "": ("/admin", "Security overview", "overview", "Live state of the Dhrubotara PKI: who is trusted, what is protected and what was blocked."),
+    "": ("/admin", "Security overview", "overview", "Live state of the Health & Hope PKI: who is trusted, what is protected and what was blocked."),
     "pki": ("/admin/pki", "PKI & certificate authority", "pki_page", "Offline root, online issuing CA, every certificate it has signed, expiry and revocation."),
     "comms": ("/admin/comms", "Secure communication", "comms_page", "TLS 1.3 for patients and doctors; mutual TLS for every branch upload."),
     "signatures": ("/admin/signatures", "Digital signatures", "signatures_page", "Reports signed by the pathologist and timestamped, checkable by any doctor."),

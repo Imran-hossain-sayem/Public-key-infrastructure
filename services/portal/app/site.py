@@ -7,7 +7,7 @@ from app.ui import esc, icon
 
 def about_body() -> str:
     d = soc.diagrams()
-    return f"""<div class="dhead"><div><div class="kicker">About Dhrubotara Diagnostics</div>
+    return f"""<div class="dhead"><div><div class="kicker">About Health &amp; Hope Diagnostic Center</div>
 <h1>A diagnostic laboratory that can prove its reports are genuine</h1></div></div>
 <div class="grid3">
 <div class="card lift"><div class="badge">{icon("building")}</div><h3>Dhaka head office + 3 branches</h3>

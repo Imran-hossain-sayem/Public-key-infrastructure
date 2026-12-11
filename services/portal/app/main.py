@@ -215,10 +215,10 @@ def crl_rows() -> str:
 @app.get("/trust")
 def trust(request: Request):
     cx = Ctx(request)
-    body = f"""<div class="dhead"><div><div class="kicker">Certificates & trust</div><h1>How Dhrubotara protects your data</h1>
+    body = f"""<div class="dhead"><div><div class="kicker">Certificates & trust</div><h1>How Health &amp; Hope protects your data</h1>
 <p>Everything on this page is public. None of it is secret, and you can check it yourself.</p></div></div>
 <div class="grid2"><div class="card"><h2>What protects you</h2><ul class="steps">
-<li><b>Encrypted connection (HTTPS, TLS 1.3)</b> with a certificate from Dhrubotara's own certificate authority.</li>
+<li><b>Encrypted connection (HTTPS, TLS 1.3)</b> with a certificate from our own certificate authority.</li>
 <li><b>Signed reports</b>: each PDF is signed by the approving pathologist and timestamped; any change breaks the signature.</li>
 <li><b>Revocation</b>: a lost or stolen certificate is put on the revocation list (CRL) and stops being trusted.</li>
 <li><b>Branch devices</b> prove who they are with their own certificate before they may upload anything (mutual TLS).</li>
@@ -254,7 +254,7 @@ def verdict_box(res: dict) -> str:
 
 def verify_body(cx: Ctx, res: dict | None) -> str:
     return f"""<div class="narrow"><div class="kicker">Report check</div>
-<h1>Check a Dhrubotara report</h1>
+<h1>Check a Health &amp; Hope report</h1>
 <div class="card">
 <form method="post" action="/verify" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{esc(cx.csrf)}">
 <label class="drop">{icon("upload")}<b>Drop the PDF here or click to choose</b><span>Signature, timestamp and revocation are checked</span>
