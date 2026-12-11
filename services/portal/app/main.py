@@ -11,6 +11,7 @@ Every page checks the role on the server. Security events go to the hash-chained
 Accounts for doctors and staff are created by an administrator with the CLI (app/admin.py), never by sign-up.
 Report verification logic: app/reportcheck.py. Verify events: /var/log/dhrubotara/verify-events.jsonl.
 """
+import hashlib
 import html
 import json
 import os
@@ -252,10 +253,12 @@ def verdict_box(res: dict) -> str:
             f'<p>{esc(res["headline"])}</p>{notes}<p><b>{esc(res["advice"])}</b></p>{who}</div>')
 
 
-def verify_body(cx: Ctx, res: dict | None) -> str:
+def verify_body(cx: Ctx, res: dict | None, errors: list[str] | None = None) -> str:
+    own = ('<p class="hint">As a patient you can check only your own reports (the PDF you downloaded from '
+           '<a href="/patient">My reports</a>).</p>') if cx.user and cx.user["role"] == "patient" else ""
     return f"""<div class="narrow"><div class="kicker">Report check</div>
 <h1>Check a Health &amp; Hope report</h1>
-<div class="card">
+<div class="card">{own}{messages(errors)}
 <form method="post" action="/verify" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{esc(cx.csrf)}">
 <label class="drop">{icon("upload")}<b>Drop the PDF here or click to choose</b><span>Signature, timestamp and revocation are checked</span>
 <input type="file" name="file" accept="application/pdf" required><span class="fname">{icon("file")} </span></label>
@@ -290,6 +293,19 @@ async def verify(request: Request):
     if not hasattr(file, "read"):
         return cx.html("Check a report", verify_body(cx, None), status=400, active="verify", side="/verify")
     data = await file.read(reportcheck.MAX_PDF + 1)
+    # Patients may check only their OWN reports here (team decision D-44, revised): every report number the file
+    # names must be one released to this account. An edited copy of their own report is still checked (and turns
+    # RED), so patients can see tampering detection; another patient's report is refused. Relabelling someone
+    # else's report with your own number gains nothing: the signature covers the number, so the check says RED.
+    # Doctors and staff keep the open checker, because checking reports patients hand them is what the page is for.
+    if cx.user["role"] == "patient" and not own_report_file(cx, data):
+        audit("report.check.refused", user_id=cx.user["id"], role="patient", reason="not_own_report",
+              pdf_sha256=hashlib.sha256(data).hexdigest()[:16], ip=cx.ip)
+        msg = "You can only check your own reports."
+        if json_wanted:
+            cx.db.close()
+            return JSONResponse({"error": "not_own_report", "message": msg}, status_code=403)
+        return cx.html("Check a report", verify_body(cx, None, [msg]), status=403, active="verify", side="/verify")
     # pyHanko's synchronous API runs its own asyncio loop: do it in a worker thread, not in this event loop.
     res = await run_in_threadpool(reportcheck.check, data)
     log_event(event="report.verify", verdict=res["verdict"], reason=res.get("reason"), signer=res.get("signer"),
@@ -302,6 +318,16 @@ async def verify(request: Request):
         cx.db.close()
         return JSONResponse(res)
     return cx.html("Check a report", verify_body(cx, res), active="verify", side="/verify")
+
+
+REPORT_NO_RE = re.compile(rb"synthetic report (R-\d{4})")  # the report number in every lab PDF's title
+
+
+def own_report_file(cx: Ctx, data: bytes) -> bool:
+    """True if the file names at least one report number and every number it names is released to this user.
+    Works for genuine and edited copies alike; a file with no report number, or with anyone else's, is refused."""
+    named = {m.decode() for m in REPORT_NO_RE.findall(data)}
+    return bool(named) and named <= set(store.reports_of(cx.db, cx.user["id"]))
 
 
 def branch_select(current: str = "", label: str = "Your branch") -> str:

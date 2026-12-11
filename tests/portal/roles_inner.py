@@ -14,6 +14,8 @@ import sys
 
 sys.path.insert(0, "/tests/portal")
 from portal_inner import Browser, login, register, say  # noqa: E402
+sys.path.insert(0, "/tests/pdf")
+from verify_inner import upload  # noqa: E402
 
 D = "/tmp/p9b"
 
@@ -43,6 +45,17 @@ def setup() -> None:
 def doctor_id(page: bytes, name: str) -> str:
     m = re.search(rb'<option value="(\d+)">' + re.escape(name.encode()) + rb"</option>", page)
     return m.group(1).decode() if m else ""
+
+
+def check_upload(b: Browser, data: bytes) -> tuple[int, dict]:
+    """Upload a PDF on /verify (the open report checker) and return (HTTP status, JSON answer)."""
+    _, _, page = b.get("/verify")
+    m = re.search(rb'name="csrf" value="([^"]+)"', page)
+    st, _, body = upload(b, "/verify", {"csrf": m.group(1).decode() if m else ""}, "report.pdf", data)
+    try:
+        return st, json.loads(body)
+    except ValueError:
+        return st, {}
 
 
 def stage1() -> None:
@@ -100,6 +113,8 @@ def stage1() -> None:
     p.post("/patient/reports/R-0003/unshare", {"doctor_id": did}, page="/patient")
     c = d1.get("/reports/R-0003.pdf")[0]
     say(c == 404, f"Q-12 after the patient stops sharing, the doctor can no longer open R-0003 (HTTP {c})")
+    # D-44: the patient's own report, edited, is still checked on the upload checker (and turns RED)
+    e_st, e_j = check_upload(p, data.replace(b"Haemoglobin", b"Haemoglobjn", 1))
     _, _, sb = st.get("/staff")
     pid = None
     for mm in re.finditer(rb'Synthetic Test Patient \xc2\xb7 patient<form class="inline" method="post" action="/staff/revoke">'
@@ -110,6 +125,18 @@ def stage1() -> None:
     c = p.get("/reports/R-0003.pdf")[0]
     say(bool(pid) and code == 303 and c == 404,
         f"Q-13 staff remove the patient's access: the patient can no longer open R-0003 (HTTP {c})")
+    # D-44: on the upload checker a patient may check only the file of a report released to them.
+    a1, j1 = check_upload(p, data)                      # R-0003: genuine, but no longer this patient's
+    _, _, own = p.get("/reports/R-0002.pdf")            # still released to this patient (Q-08b)
+    a2, j2 = check_upload(p, own)
+    a3, j3 = check_upload(d2, data)                     # a doctor keeps the open checker
+    a4, j4 = check_upload(p, b"%PDF-1.4 not a lab report")  # names no report number
+    say(e_st == 200 and e_j.get("verdict") == "RED" and e_j.get("reason") == "content_changed"
+        and a1 == 403 and j1.get("error") == "not_own_report" and a2 == 200 and j2.get("verdict") == "RED"
+        and a3 == 200 and j3.get("verdict") == "GREEN" and a4 == 403,
+        f"Q-24 a patient can upload-check only their own reports: own R-0003 edited -> {e_st} {e_j.get('verdict')} "
+        f"{e_j.get('reason')}; another patient's genuine R-0003 -> {a1} {j1.get('error')}; own R-0002 -> {a2} "
+        f"{j2.get('verdict')}; a file naming no report -> {a4}; a doctor checking R-0003 -> {a3} {j3.get('verdict')}")
 
 
 def portal_branch() -> None:

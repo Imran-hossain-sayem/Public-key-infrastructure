@@ -8,6 +8,7 @@
 #   Q-14..Q-16, Q-20..Q-22  branch portal on a branch PC: device certificate + password, wrong branch, session
 #               bound to the device, other roles refused on a branch PC, no client certificate (branch-01/02, tester)
 #   Q-17..Q-19  branch credentials on the portal, forged mTLS headers (tester, roles_inner.py portal-branch)
+#   Q-24        patients may upload-check only their own reports (D-44; tester, roles_inner.py stage1)
 #   Q-23        audit events + hash chain
 # Throwaway synthetic accounts with random passwords: piped between containers, never printed, deleted at the end.
 # Log: evidence/raw/TC-29-roles-<UTC>.log
@@ -87,7 +88,7 @@ code="$(dc exec -T tester sh -c 'curl -s -o /dev/null -w "%{http_code}" --cacert
 
 echo "--- audit log ---"
 new="$(dc exec -T portal-app sh -c "tail -n +$((a0+1)) /var/log/dhrubotara/portal-audit.jsonl" | tr -d '\r')"
-want="staff.report.release staff.report.release.refused staff.report.remove report.share report.unshare report.denied auth.login.refused auth.session.device_mismatch access.denied csrf.rejected"
+want="report.check.refused staff.report.release staff.report.release.refused staff.report.remove report.share report.unshare report.denied auth.login.refused auth.session.device_mismatch access.denied csrf.rejected"
 missing=""; for e in $want; do grep -q "\"event\":\"$e\"" <<<"$new" || missing="$missing $e"; done
 echo "      events in this run: $(grep -o '"event":"[^"]*"' <<<"$new" | sed 's/"event":"//;s/"//' | sort | uniq -c | awk '{printf "%s=%s ", $2, $1}')"
 chain="$(cli verify-audit)"; echo "      $chain"
