@@ -12,5 +12,7 @@ echo "[lab-up] building images (needs Internet for Alpine/PyPI packages; the lab
 docker compose build
 echo "[lab-up] starting lab services (root-ca stays OFF)..."
 docker compose up -d --wait
+echo "[lab-up] starting the TLS health probe (lab-probe: handshakes every 60 s, 64 MB; feeds the console's TLS card)..."
+docker compose --profile dashboard up -d lab-probe
 docker compose ps
 echo "[lab-up] done. Verify isolation with: bash tests/network/test-isolation.sh"
