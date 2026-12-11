@@ -253,7 +253,7 @@ JS = r"""
     var b = document.createElement("button"); b.type = "button"; b.className = "pwtoggle"; b.title = "Show password";
     b.setAttribute("aria-label", "Show password"); b.innerHTML = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
     w.appendChild(b);
-    b.addEventListener("click", function () { var s = inp.type === "password"; inp.type = s ? "text" : "password";
+    b.addEventListener("click", function () { var s = inp.type === "password"; inp.type = s ? "text" : "password"; inp.classList.toggle("pwshown", s);
       b.title = s ? "Hide password" : "Show password"; b.classList.toggle("on", s); inp.focus(); });
   });
   var pw = $('form[action="/register"] input[name=password]');
@@ -280,6 +280,9 @@ JS = r"""
   // busy state on submit (one click, visible progress)
   $$("form").forEach(function (f) { f.addEventListener("submit", function (ev) {
     if (f.dataset.confirm && !window.confirm(f.dataset.confirm)) { ev.preventDefault(); return; }
+    // a password left visible with the eye button is sent as type=text; switch it back so the
+    // browser's password manager still recognises the form and offers to save the account
+    $$("input.pwshown", f).forEach(function (i) { i.type = "password"; i.classList.remove("pwshown"); });
     var b = $("button[type=submit]", f); if (!b || f.classList.contains("inline")) return;
     b.dataset.label = b.innerHTML; setTimeout(function () { b.disabled = true; b.innerHTML = '<span class="spin"></span> ' + (b.dataset.busy || "Please wait…"); }, 0);
   }); });

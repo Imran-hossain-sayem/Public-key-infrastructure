@@ -324,7 +324,7 @@ def register_body(cx: Ctx, errors: list[str] | None = None, v: dict | None = Non
 {messages(errors)}
 <form method="post" action="/register" novalidate><input type="hidden" name="csrf" value="{esc(cx.csrf)}">
 {field("full_name", "Full Name", value=v.get("full_name", ""), placeholder="e.g. Md. Tanvir Ahmed", autocomplete="name", maxlength=80)}
-<div class="row2">{field("email", "Email Address", "email", value=v.get("email", ""), placeholder="you@example.test", autocomplete="email", maxlength=120)}
+<div class="row2">{field("email", "Email Address", "email", value=v.get("email", ""), placeholder="you@example.test", autocomplete="username", maxlength=120)}
 {field("phone", "Phone Number", "tel", value=v.get("phone", ""), required=False, placeholder="+880 17XX XXX XXX", autocomplete="tel", maxlength=20)}</div>
 {branch_select(v.get("branch", ""))}
 <div class="row2">{field("password", "Password", "password", placeholder="Min. 10 characters", autocomplete="new-password")}
